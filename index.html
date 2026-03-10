@@ -1,0 +1,1280 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>재고 및 발주 체크 프로그램</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; background: #f0f2f5; color: #333; }
+
+.header {
+  background: linear-gradient(135deg, #1a237e, #283593);
+  color: white; padding: 16px 24px;
+  display: flex; align-items: center; justify-content: space-between;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+}
+.header h1 { font-size: 20px; font-weight: 700; }
+.header-right { display: flex; gap: 12px; align-items: center; }
+
+.toolbar {
+  background: white; padding: 12px 24px;
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  border-bottom: 1px solid #ddd;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+}
+
+.btn {
+  padding: 8px 16px; border: none; border-radius: 6px;
+  cursor: pointer; font-size: 13px; font-weight: 600;
+  transition: all 0.2s;
+}
+.btn-primary { background: #1a237e; color: white; }
+.btn-primary:hover { background: #283593; }
+.btn-sub {
+  background: #f5f5f5; color: #333; border: 1.5px solid #bbb;
+  cursor: pointer; position: relative;
+}
+.btn-sub:hover { background: #e0e0e0; }
+.btn-sub.loaded { background: #e8f5e9; border-color: #2e7d32; color: #2e7d32; }
+.file-upload-group {
+  display: flex; gap: 4px; border: 1.5px dashed #bbb; border-radius: 8px; padding: 3px 6px;
+}
+.btn-success { background: #2e7d32; color: white; }
+.btn-success:hover { background: #388e3c; }
+.btn-warning { background: #e65100; color: white; }
+.btn-warning:hover { background: #ef6c00; }
+.btn-outline {
+  background: white; color: #1a237e; border: 1.5px solid #1a237e;
+}
+.btn-outline:hover { background: #e8eaf6; }
+.btn-outline.active { background: #1a237e; color: white; }
+
+input[type="text"], input[type="number"], select {
+  padding: 8px 12px; border: 1.5px solid #ccc; border-radius: 6px;
+  font-size: 13px; outline: none; transition: border 0.2s;
+}
+input:focus, select:focus { border-color: #1a237e; }
+
+.search-box {
+  position: relative; display: flex; align-items: center;
+}
+.search-box input { padding-left: 32px; width: 260px; }
+.search-box::before {
+  content: '🔍'; position: absolute; left: 10px; font-size: 14px;
+}
+
+.stats-bar {
+  display: flex; gap: 16px; padding: 10px 24px;
+  background: white; border-bottom: 1px solid #eee;
+}
+.stat-item {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 13px; font-weight: 500;
+}
+.stat-dot {
+  width: 10px; height: 10px; border-radius: 50%;
+}
+.dot-danger { background: #d32f2f; }
+.dot-warning { background: #f57c00; }
+.dot-safe { background: #2e7d32; }
+.dot-zero { background: #9e9e9e; }
+
+.tab-bar {
+  display: flex; gap: 2px; padding: 8px 24px 0;
+  background: white; border-bottom: 2px solid #1a237e;
+}
+.tab {
+  padding: 8px 20px; cursor: pointer; font-size: 13px;
+  font-weight: 600; border-radius: 6px 6px 0 0;
+  background: #e8eaf6; color: #333; transition: all 0.2s;
+}
+.tab.active { background: #1a237e; color: white; }
+.tab:hover:not(.active) { background: #c5cae9; }
+
+.main-content {
+  padding: 0; overflow: auto;
+  height: calc(100vh - 230px);
+}
+
+table {
+  width: 100%; border-collapse: collapse;
+  font-size: 12px; background: white;
+}
+thead { position: sticky; top: 0; z-index: 10; }
+thead th {
+  background: #1a237e; color: white;
+  padding: 8px 6px; text-align: center;
+  font-weight: 600; font-size: 11px;
+  white-space: nowrap; border: 1px solid #303f9f;
+  cursor: pointer; user-select: none;
+}
+thead th:hover { background: #283593; }
+thead th.sorted-asc::after { content: ' ▲'; font-size: 9px; }
+thead th.sorted-desc::after { content: ' ▼'; font-size: 9px; }
+
+tbody td {
+  padding: 6px 8px; border: 1px solid #e0e0e0;
+  text-align: center; white-space: nowrap;
+}
+tbody tr:nth-child(even) { background: #fafafa; }
+tbody tr:hover { background: #e3f2fd; }
+
+/* 카테고리 구분 행 */
+tr.category-row { background: #e8eaf6 !important; }
+tr.category-row td { font-weight: 700; color: #1a237e; text-align: left; padding-left: 16px; }
+
+/* 재고 상태 색상 */
+.stock-danger { background: #ffebee !important; }
+.stock-danger td { color: #c62828; font-weight: 600; }
+.stock-warning { background: #fff8e1 !important; }
+.stock-zero { background: #f5f5f5 !important; color: #9e9e9e; }
+
+/* 발주수량 입력 */
+.order-input {
+  width: 60px; text-align: center; padding: 4px;
+  border: 1.5px solid #ccc; border-radius: 4px;
+  font-size: 12px; font-weight: 600;
+}
+.order-input:focus { border-color: #1a237e; background: #e8eaf6; }
+.order-input.has-value { background: #e8f5e9; border-color: #2e7d32; }
+.order-input.edited { background: #fff3e0; border-color: #e65100; }
+
+/* 숫자 정렬 */
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* 비고/메모 입력 */
+td.note { text-align: left; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.memo-input {
+  width: 100%; min-width: 100px; padding: 4px 6px;
+  border: 1.5px solid #e0e0e0; border-radius: 4px;
+  font-size: 11px; font-family: inherit;
+  resize: none; outline: none;
+  background: transparent; transition: all 0.2s;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.memo-input:focus {
+  border-color: #1a237e; background: #e8eaf6;
+  white-space: normal; overflow: visible;
+  position: relative; z-index: 5;
+  min-height: 60px; box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+}
+.memo-input.has-text { background: #fffde7; border-color: #f9a825; }
+
+/* 로딩/안내 */
+.welcome {
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; height: 60vh; gap: 16px;
+}
+.welcome h2 { font-size: 24px; color: #1a237e; }
+.welcome p { color: #666; font-size: 14px; }
+
+.drop-zone {
+  border: 3px dashed #9fa8da; border-radius: 16px;
+  padding: 60px; text-align: center; cursor: pointer;
+  transition: all 0.3s; background: #f5f5ff;
+}
+.drop-zone:hover, .drop-zone.drag-over {
+  border-color: #1a237e; background: #e8eaf6;
+}
+
+/* 요약 패널 */
+.summary-panel {
+  position: fixed; right: 0; top: 0; width: 360px; height: 100vh;
+  background: white; box-shadow: -4px 0 16px rgba(0,0,0,0.1);
+  z-index: 100; transform: translateX(100%);
+  transition: transform 0.3s; overflow-y: auto;
+}
+.summary-panel.open { transform: translateX(0); }
+.summary-header {
+  background: #1a237e; color: white; padding: 16px;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.summary-body { padding: 16px; }
+.summary-item {
+  display: flex; justify-content: space-between; padding: 8px 0;
+  border-bottom: 1px solid #eee; font-size: 13px;
+}
+.summary-item.total { font-weight: 700; font-size: 14px; border-top: 2px solid #333; }
+
+/* 필터 태그 */
+.filter-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.filter-tag {
+  padding: 4px 10px; border-radius: 12px;
+  font-size: 11px; font-weight: 600; cursor: pointer;
+  transition: all 0.2s;
+}
+.filter-tag.all { background: #e8eaf6; color: #1a237e; }
+.filter-tag.danger { background: #ffebee; color: #c62828; }
+.filter-tag.warning { background: #fff3e0; color: #e65100; }
+.filter-tag.safe { background: #e8f5e9; color: #2e7d32; }
+.filter-tag.zero { background: #f5f5f5; color: #757575; }
+.filter-tag.active { outline: 2px solid #333; }
+
+.badge {
+  display: inline-block; padding: 2px 8px; border-radius: 10px;
+  font-size: 10px; font-weight: 700;
+}
+.badge-danger { background: #ffcdd2; color: #c62828; }
+.badge-warning { background: #ffe0b2; color: #e65100; }
+.badge-safe { background: #c8e6c9; color: #2e7d32; }
+
+/* 모달 */
+.modal-overlay {
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.5); z-index: 200;
+  display: flex; align-items: center; justify-content: center;
+}
+.modal {
+  background: white; border-radius: 12px; padding: 24px;
+  min-width: 400px; max-width: 600px; max-height: 80vh; overflow-y: auto;
+}
+.modal h3 { margin-bottom: 16px; color: #1a237e; }
+.modal-close {
+  float: right; cursor: pointer; font-size: 20px;
+  background: none; border: none; color: #666;
+}
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>재고 및 발주 체크 프로그램</h1>
+  <div class="header-right">
+    <span id="fileInfo" style="font-size:12px; opacity:0.8;"></span>
+    <button class="btn btn-outline" style="color:white;border-color:white;" onclick="toggleSummary()">발주 요약</button>
+  </div>
+</div>
+
+<div class="toolbar">
+  <label class="btn btn-primary" style="cursor:pointer;">
+    📂 발주체크 파일
+    <input type="file" accept=".xlsx,.xls" onchange="loadFile(event)" style="display:none;">
+  </label>
+  <div class="file-upload-group">
+    <label class="btn btn-sub" id="btnStock">
+      📦 재고파일
+      <input type="file" accept=".xlsx,.xls" onchange="loadSubFile(event,'stock')" style="display:none;">
+    </label>
+    <label class="btn btn-sub" id="btnNextDay">
+      📋 익일출고
+      <input type="file" accept=".xlsx,.xls" onchange="loadSubFile(event,'nextday')" style="display:none;">
+    </label>
+    <label class="btn btn-sub" id="btnWeek">
+      📋 1주간출고
+      <input type="file" accept=".xlsx,.xls" onchange="loadSubFile(event,'week')" style="display:none;">
+    </label>
+  </div>
+  <div class="search-box">
+    <input type="text" id="searchInput" placeholder="생활재명, 번호, 생산지 검색..." oninput="applyFilters()">
+  </div>
+  <select id="categoryFilter" onchange="applyFilters()">
+    <option value="">파트구분</option>
+  </select>
+  <select id="orderTypeFilter" onchange="applyFilters()">
+    <option value="">전체 발주구분</option>
+  </select>
+  <select id="producerFilter" onchange="applyFilters()">
+    <option value="">전체 생산지</option>
+  </select>
+  <select id="storageFilter" onchange="applyFilters()">
+    <option value="">전체 보관</option>
+    <option value="냉동">냉동</option>
+    <option value="냉장">냉장</option>
+    <option value="드라이">드라이</option>
+  </select>
+  <div class="filter-tags">
+    <span class="filter-tag all active" onclick="setStockFilter('all')">전체</span>
+    <span class="filter-tag danger" onclick="setStockFilter('danger')">🔴 발주필요</span>
+    <span class="filter-tag warning" onclick="setStockFilter('warning')">🟡 주의</span>
+    <span class="filter-tag safe" onclick="setStockFilter('safe')">🟢 양호</span>
+    <span class="filter-tag zero" onclick="setStockFilter('zero')">⚪ 재고없음</span>
+  </div>
+  <button class="btn btn-success" onclick="exportExcel()">📥 발주서 내보내기</button>
+  <button class="btn btn-warning" onclick="autoOrder()">⚡ 자동발주 추천</button>
+</div>
+
+<div id="statsBar" class="stats-bar hidden">
+  <div class="stat-item"><span class="stat-dot dot-danger"></span> 발주필요: <strong id="statDanger">0</strong></div>
+  <div class="stat-item"><span class="stat-dot dot-warning"></span> 주의: <strong id="statWarning">0</strong></div>
+  <div class="stat-item"><span class="stat-dot dot-safe"></span> 양호: <strong id="statSafe">0</strong></div>
+  <div class="stat-item"><span class="stat-dot dot-zero"></span> 재고없음: <strong id="statZero">0</strong></div>
+  <div class="stat-item" style="margin-left:auto;">총 품목: <strong id="statTotal">0</strong></div>
+</div>
+
+<div id="tabBar" class="tab-bar hidden"></div>
+
+<div class="main-content" id="mainContent">
+  <div class="welcome" id="welcomeScreen">
+    <h2>재고 및 발주 체크</h2>
+    <p>엑셀 파일을 드래그하거나 버튼으로 열어주세요</p>
+    <div class="drop-zone" id="dropZone"
+         ondragover="event.preventDefault(); this.classList.add('drag-over')"
+         ondragleave="this.classList.remove('drag-over')"
+         ondrop="handleDrop(event)">
+      <p style="font-size:48px; margin-bottom:16px;">📋</p>
+      <p style="font-size:16px; font-weight:600;">엑셀 파일을 여기에 드래그</p>
+      <p style="font-size:13px; color:#888; margin-top:8px;">.xlsx, .xls 파일 지원</p>
+    </div>
+    <div style="margin-top:24px; padding:16px 24px; background:#fff; border-radius:10px; border:1px solid #e0e0e0; text-align:left; max-width:480px;">
+      <p style="font-size:14px; font-weight:700; color:#1a237e; margin-bottom:10px;">추가 데이터 파일 (선택)</p>
+      <p style="font-size:12px; color:#666; line-height:1.8;">
+        상단 버튼으로 별도 파일을 추가하면 자동 반영됩니다:<br>
+        <b>📦 재고파일</b> → 전일재고, 입고예정 자동 갱신<br>
+        <b>📋 익일출고</b> → 익일출고 수량 자동 갱신<br>
+        <b>📋 1주간출고</b> → 1주간출고 수량 자동 갱신<br>
+        <span style="color:#999;">* 발주체크 파일을 먼저 열고, 추가 파일은 언제든 넣을 수 있습니다.</span>
+      </p>
+    </div>
+  </div>
+  <div id="tableContainer" class="hidden"></div>
+</div>
+
+<!-- 발주 요약 패널 -->
+<div class="summary-panel" id="summaryPanel">
+  <div class="summary-header">
+    <h3>📋 발주 요약</h3>
+    <button onclick="toggleSummary()" style="background:none;border:none;color:white;font-size:20px;cursor:pointer;">✕</button>
+  </div>
+  <div class="summary-body" id="summaryBody"></div>
+</div>
+
+<script>
+// 전역 변수
+let workbook = null;
+let allData = {};      // 시트별 파싱된 데이터
+let currentSheet = ''; // 현재 표시 중인 시트
+let orderQty = {};     // { "시트-생활재번호": 수량 }
+let editedNextOut = {};  // { "시트-idx": 수량 } 사용자 수정 익일출고
+let editedWeekOut = {};  // { "시트-idx": 수량 } 사용자 수정 1주간출고
+let editedArrivalNote = {};  // { "시트-idx": 텍스트 } 사용자 수정 입고예정일
+let editedNote = {};         // { "시트-idx": 텍스트 } 사용자 수정 비고
+let editedCategory = {};     // { "시트-idx": 텍스트 } 사용자 수정 발주메모
+let editedSiteStock = {};    // { "시트-idx": 텍스트 } 사용자 수정 산지재고
+
+// 외부 파일에서 읽은 데이터
+let externalStock = null;    // { code: { stock, incoming } }
+let externalNextDay = null;  // { code: total }
+let externalWeek = null;     // { code: total }
+let stockFilter = 'all';
+let sortCol = -1;
+let sortDir = 1;
+
+// 컬럼 인덱스 (0309 시트 기준)
+const COL = {
+  NO: 0, CATEGORY: 1, CODE: 2, NAME: 3, ORDER_TYPE: 4,
+  PRODUCER: 5, STORAGE: 6, ARRIVAL_DAY: 7, ORDER_LT: 8, ARRIVAL_LT: 9,
+  SITE_STOCK: 10, PREV_STOCK: 11, INCOMING: 12, NEXT_OUT: 13,
+  WEEK_OUT: 14, NEXT_WEEK_ORDER: 15, ORDER_QTY: 16,
+  FINAL_STOCK1: 17, FINAL_STOCK2: 18, BOX_QTY: 19,
+  ARRIVAL_NOTE: 20, NOTE: 21
+};
+
+const HEADERS = [
+  '파트', '발주메모', '생활재번호', '생활재명', '발주구분', '생산지',
+  '보관', '입고요일', '발주LT', '입고LT', '산지재고', '전일재고',
+  '입고예정', '익일출고', '1주간출고', '차주주문', '발주수량',
+  '최종재고①', '최종재고②', '박스수량', '입고예정일', '비고'
+];
+
+// 파일 드래그 앤 드롭
+function handleDrop(e) {
+  e.preventDefault();
+  e.target.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) processFile(file);
+}
+
+function loadFile(e) {
+  const file = e.target.files[0];
+  if (file) processFile(file);
+}
+
+// 외부 파일(재고/익일/1주간) 업로드 처리
+function loadSubFile(e, type) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(ev) {
+    const wb = XLSX.read(ev.target.result, { type: 'array' });
+    if (type === 'stock') {
+      externalStock = parseStockFile(wb);
+      document.getElementById('btnStock').classList.add('loaded');
+      document.getElementById('btnStock').title = file.name;
+    } else if (type === 'nextday') {
+      externalNextDay = parseOrderFile(wb);
+      document.getElementById('btnNextDay').classList.add('loaded');
+      document.getElementById('btnNextDay').title = file.name;
+    } else if (type === 'week') {
+      externalWeek = parseOrderFile(wb);
+      document.getElementById('btnWeek').classList.add('loaded');
+      document.getElementById('btnWeek').title = file.name;
+    }
+    // 데이터가 로드된 상태면 자동 반영
+    if (Object.keys(allData).length > 0) {
+      applyExternalData();
+      renderTable();
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+// 재고 파일 파싱 - 헤더 자동 감지
+function parseStockFile(wb) {
+  const map = {};
+  wb.SheetNames.forEach(sn => {
+    const data = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '' });
+    if (data.length < 2) return;
+
+    // 헤더에서 컬럼 위치 자동 감지
+    let codeCol = -1, stockCol = -1, incomingCol = -1;
+    for (let r = 0; r < Math.min(4, data.length); r++) {
+      for (let c = 0; c < data[r].length; c++) {
+        const v = String(data[r][c] || '').replace(/[\s\r\n]/g, '');
+        if (v.includes('생활재') && (v.includes('코드') || v.includes('번호')) && !v.includes('명') && !v.includes('담당')) codeCol = c;
+        if (v === '재고수량') stockCol = c;
+        if (v.includes('입고') && v.includes('예약') && v.includes('수량')) incomingCol = c;
+      }
+    }
+
+    // 자동 감지 실패 시 기본 컬럼 (col3=생활재코드, col13=재고수량, col16=입고예약수량)
+    if (codeCol < 0) codeCol = 3;
+    if (stockCol < 0) stockCol = 13;
+    if (incomingCol < 0) incomingCol = 16;
+
+    for (let i = 2; i < data.length; i++) {
+      const code = Number(data[i][codeCol]);
+      if (!code || isNaN(code)) continue;
+      const stock = Number(data[i][stockCol]) || 0;
+      const inc = Number(data[i][incomingCol]) || 0;
+      // 같은 코드가 여러 행에 있을 수 있음 (로케이션별) → 합산
+      if (map[code]) {
+        map[code].stock += stock;
+        map[code].incoming += inc;
+      } else {
+        map[code] = { stock, incoming: inc };
+      }
+    }
+  });
+  return map;
+}
+
+// 주문집계 파일 파싱 (익일/1주간 공통)
+function parseOrderFile(wb) {
+  const map = {};
+  wb.SheetNames.forEach(sn => {
+    const data = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '' });
+    if (data.length < 3) return;
+
+    // 헤더에서 합계주문 컬럼 찾기
+    let codeCol = 0, totalCol = -1;
+    for (let r = 0; r < Math.min(4, data.length); r++) {
+      for (let c = 0; c < data[r].length; c++) {
+        const v = String(data[r][c] || '').replace(/\s/g, '');
+        if (v === '생활재') codeCol = c;
+        if (v === '합계주문') totalCol = c;
+      }
+    }
+    // 기본 패턴: col0=생활재코드, col15=합계주문
+    if (totalCol < 0) totalCol = 15;
+
+    const startRow = 3;
+    for (let i = startRow; i < data.length; i++) {
+      const code = Number(data[i][codeCol]);
+      if (!code || isNaN(code)) continue;
+      const total = Number(data[i][totalCol]) || 0;
+      map[code] = (map[code] || 0) + total;
+    }
+  });
+  return map;
+}
+
+// 외부 데이터를 allData에 적용
+function applyExternalData() {
+  Object.keys(allData).forEach(sheetName => {
+    allData[sheetName].forEach(item => {
+      if (item.isCategory) return;
+      const code = item.code;
+
+      // 재고 파일 적용 → 전일재고, 입고예정
+      if (externalStock && externalStock[code]) {
+        item.prevStock = externalStock[code].stock;
+        item.incoming = externalStock[code].incoming;
+      }
+      // 익일출고 파일 적용
+      if (externalNextDay && externalNextDay[code] !== undefined) {
+        item.nextOut = externalNextDay[code];
+      }
+      // 1주간출고 파일 적용
+      if (externalWeek && externalWeek[code] !== undefined) {
+        item.weekOut = externalWeek[code];
+      }
+
+      // 최종재고 재계산 (발주수량 포함)
+      const oKey = `${sheetName}-${item.code}`;
+      const oQty = orderQty[oKey] !== undefined ? Number(orderQty[oKey]) : 0;
+      item.finalStock1 = item.prevStock + item.incoming - item.nextOut + oQty;
+      item.finalStock2 = item.prevStock + item.incoming - item.nextOut - item.weekOut + oQty;
+
+      // 상태 재판단
+      if (item.prevStock === 0 && item.incoming === 0) {
+        item.status = 'zero';
+      } else if (item.finalStock1 < 0 || item.finalStock2 < 0) {
+        item.status = 'danger';
+      } else if (item.finalStock1 <= item.weekOut * 0.3 || item.finalStock2 <= 0) {
+        item.status = 'warning';
+      } else {
+        item.status = 'safe';
+      }
+    });
+  });
+}
+
+function processFile(file) {
+  document.getElementById('fileInfo').textContent = `${file.name} (${(file.size/1024).toFixed(0)}KB)`;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    workbook = XLSX.read(e.target.result, { type: 'array' });
+    parseWorkbook();
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function parseWorkbook() {
+  allData = {};
+
+  // 발주 체크 시트 파싱 (0309 같은 날짜 시트들)
+  const orderSheets = workbook.SheetNames.filter(n =>
+    /^\d{4}/.test(n) || n.includes('설날') || n === '굴비'
+  );
+
+  // 재고 시트 파싱 (col3=생활재코드, col13=재고수량, col16=입고예약수량)
+  const inventorySheet = workbook.Sheets['재고'];
+  let inventoryMap = {};
+  if (inventorySheet) {
+    const invData = XLSX.utils.sheet_to_json(inventorySheet, { header: 1, defval: '' });
+    for (let i = 2; i < invData.length; i++) {
+      const row = invData[i];
+      const code = Number(row[3]);
+      if (!code || isNaN(code)) continue;
+      const stock = Number(row[13]) || 0;
+      const inc = Number(row[16]) || 0;
+      // 같은 코드가 여러 로케이션에 있으면 합산
+      if (inventoryMap[code]) {
+        inventoryMap[code].stock += stock;
+        inventoryMap[code].incoming += inc;
+      } else {
+        inventoryMap[code] = { stock, incoming: inc };
+      }
+    }
+  }
+
+  // 주문집계 파싱
+  let orderNextDay = {};  // 익일 주문
+  let orderWeek = {};     // 1주간 주문
+  const nextDaySheet = workbook.Sheets['총 주문집계(익일)'];
+  if (nextDaySheet) {
+    const data = XLSX.utils.sheet_to_json(nextDaySheet, { header: 1, defval: '' });
+    for (let i = 3; i < data.length; i++) {
+      const code = data[i][0];
+      if (typeof code === 'number') {
+        orderNextDay[code] = {
+          name: data[i][1],
+          total: Number(data[i][15]) || 0
+        };
+      }
+    }
+  }
+  const weekSheet = workbook.Sheets['총 주문집계(익일이후 1주간)'];
+  if (weekSheet) {
+    const data = XLSX.utils.sheet_to_json(weekSheet, { header: 1, defval: '' });
+    for (let i = 3; i < data.length; i++) {
+      const code = data[i][0];
+      if (typeof code === 'number') {
+        orderWeek[code] = {
+          name: data[i][1],
+          total: Number(data[i][15]) || 0
+        };
+      }
+    }
+  }
+
+  // 발주 체크 시트 데이터 파싱
+  orderSheets.forEach(sheetName => {
+    const ws = workbook.Sheets[sheetName];
+    const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+    const items = [];
+    let currentCategory = '';
+
+    for (let i = 3; i < raw.length; i++) {
+      const row = raw[i];
+      const no = row[0];
+      const code = row[2];
+      const name = row[3];
+
+      // 카테고리 행 감지 (빈 행이 아니고 코드가 없는 경우)
+      if (!code && !name && row[1] && typeof row[1] === 'string') {
+        currentCategory = row[1];
+        items.push({ isCategory: true, name: currentCategory });
+        continue;
+      }
+      // 섹션 헤더 감지 (예: "수산" 같은 것들)
+      if (!code && name === '' && row.some(v => typeof v === 'string' && v.length > 0 && v.length < 10)) {
+        const catVal = row.find(v => typeof v === 'string' && v.length > 0 && v.length < 10 && v !== 'No.');
+        if (catVal && catVal !== currentCategory) {
+          currentCategory = catVal;
+          items.push({ isCategory: true, name: currentCategory });
+          continue;
+        }
+      }
+
+      if (!code && !name) continue;
+      if (name === '생활재명') continue; // 중복 헤더
+
+      const prevStock = parseNum(row[11]);
+      const incoming = parseNum(row[12]);
+      const nextOut = parseNum(row[13]);
+      const weekOut = parseNum(row[14]);
+      const finalStock1 = prevStock + incoming - nextOut;
+      const finalStock2 = prevStock + incoming - nextOut - weekOut;
+
+      // 재고 상태 판단
+      let status = 'safe';
+      if (prevStock === 0 && incoming === 0) {
+        status = 'zero';
+      } else if (finalStock1 < 0 || finalStock2 < 0) {
+        status = 'danger';
+      } else if (finalStock1 <= weekOut * 0.3 || finalStock2 <= 0) {
+        status = 'warning';
+      }
+
+      // 재고시트에서 추가 정보
+      const invInfo = inventoryMap[code] || {};
+      // 주문집계에서 추가 정보
+      const nextDayInfo = orderNextDay[code] || {};
+      const weekInfo = orderWeek[code] || {};
+
+      items.push({
+        isCategory: false,
+        idx: items.length,  // 고유 인덱스
+        no: no,
+        section: currentCategory || '',
+        category: row[1] || currentCategory,
+        code: code,
+        name: name,
+        orderType: row[4],
+        producer: row[5],
+        storage: row[6],
+        arrivalDay: row[7],
+        orderLT: row[8],
+        arrivalLT: row[9],
+        siteStock: row[10],
+        prevStock: prevStock,
+        incoming: incoming,
+        nextOut: nextOut,
+        weekOut: weekOut,
+        nextWeekOrder: parseNum(row[15]),
+        orderQty: parseNum(row[16]),
+        finalStock1: finalStock1,
+        finalStock2: finalStock2,
+        boxQty: parseNum(row[19]),
+        arrivalNote: row[20],
+        note: row[21],
+        status: status,
+        invStock: invInfo.stock,
+        invIncoming: invInfo.incoming,
+        orderNextDay: nextDayInfo.total,
+        orderWeek: weekInfo.total
+      });
+    }
+    allData[sheetName] = items;
+  });
+
+  // 첫 번째 탭으로 UI 렌더링
+  setupTabs(orderSheets);
+  if (orderSheets.length > 0) {
+    switchTab(orderSheets[0]);
+  }
+
+  document.getElementById('welcomeScreen').classList.add('hidden');
+  document.getElementById('tableContainer').classList.remove('hidden');
+  document.getElementById('statsBar').classList.remove('hidden');
+  document.getElementById('tabBar').classList.remove('hidden');
+}
+
+function parseNum(v) {
+  if (v === '' || v === null || v === undefined) return 0;
+  const n = Number(v);
+  return isNaN(n) ? 0 : n;
+}
+
+function setupTabs(sheets) {
+  const tabBar = document.getElementById('tabBar');
+  tabBar.innerHTML = '';
+  sheets.forEach(name => {
+    const tab = document.createElement('div');
+    tab.className = 'tab';
+    tab.textContent = name;
+    tab.onclick = () => switchTab(name);
+    tabBar.appendChild(tab);
+  });
+
+  // 발주구분, 생산지는 전체 시트 기준으로 설정
+  const orderTypes = new Set();
+  const producers = new Set();
+  Object.values(allData).forEach(items => {
+    items.forEach(item => {
+      if (item.isCategory) return;
+      if (item.orderType) orderTypes.add(item.orderType);
+      if (item.producer) producers.add(item.producer);
+    });
+  });
+
+  const otFilter = document.getElementById('orderTypeFilter');
+  otFilter.innerHTML = '<option value="">전체 발주구분</option>';
+  [...orderTypes].sort((a,b) => a.localeCompare(b,'ko')).forEach(c => {
+    otFilter.innerHTML += `<option value="${escHtml(c)}">${escHtml(c)}</option>`;
+  });
+
+  const pdFilter = document.getElementById('producerFilter');
+  pdFilter.innerHTML = '<option value="">전체 생산지</option>';
+  [...producers].sort((a,b) => a.localeCompare(b,'ko')).forEach(c => {
+    pdFilter.innerHTML += `<option value="${escHtml(c)}">${escHtml(c)}</option>`;
+  });
+}
+
+// 현재 시트 기준 파트구분 필터 업데이트
+function updatePartFilter() {
+  const items = allData[currentSheet] || [];
+  const parts = new Set();
+  const sections = new Set();
+  items.forEach(item => {
+    if (item.isCategory) return;
+    const no = item.no;
+    if (no !== '' && no !== null && no !== undefined && typeof no === 'number') parts.add(no);
+    if (item.section) sections.add(item.section);
+  });
+
+  const catFilter = document.getElementById('categoryFilter');
+  const prev = catFilter.value;
+  catFilter.innerHTML = '<option value="">파트구분</option>';
+  // 섹션별 필터 (축산, 수산 등)
+  [...sections].forEach(s => {
+    catFilter.innerHTML += `<option value="section:${s}">${s}</option>`;
+  });
+  // 파트 번호별 필터
+  [...parts].sort((a,b) => a - b).forEach(p => {
+    catFilter.innerHTML += `<option value="${p}">파트 ${p}</option>`;
+  });
+  // 이전 선택값 유지 시도
+  if (prev) {
+    const options = [...catFilter.options].map(o => o.value);
+    if (options.includes(prev)) catFilter.value = prev;
+  }
+}
+
+function switchTab(sheetName) {
+  currentSheet = sheetName;
+  document.querySelectorAll('.tab').forEach(t => {
+    t.classList.toggle('active', t.textContent === sheetName);
+  });
+  sortCol = -1;
+  updatePartFilter();
+  renderTable();
+}
+
+function setStockFilter(filter) {
+  stockFilter = filter;
+  document.querySelectorAll('.filter-tag').forEach(t => t.classList.remove('active'));
+  document.querySelector(`.filter-tag.${filter}`).classList.add('active');
+  renderTable();
+}
+
+function applyFilters() {
+  renderTable();
+}
+
+// 사용자 수정값 또는 원본값을 반환하고 최종재고를 재계산
+function getEffective(item) {
+  const nKey = `${currentSheet}-${item.idx}-nextOut`;
+  const wKey = `${currentSheet}-${item.idx}-weekOut`;
+  const effNextOut = editedNextOut[nKey] !== undefined ? editedNextOut[nKey] : item.nextOut;
+  const effWeekOut = editedWeekOut[wKey] !== undefined ? editedWeekOut[wKey] : item.weekOut;
+  const orderKey = `${currentSheet}-${item.code}`;
+  const effOrder = orderQty[orderKey] !== undefined ? Number(orderQty[orderKey]) : 0;
+  // 최종재고① = 전일재고 + 입고예정 - 익일출고 + 발주수량
+  const fs1 = item.prevStock + item.incoming - effNextOut + effOrder;
+  // 최종재고② = 전일재고 + 입고예정 - 익일출고 - 1주간출고 + 발주수량
+  const fs2 = item.prevStock + item.incoming - effNextOut - effWeekOut + effOrder;
+
+  // 재고 상태 재판단
+  let status = 'safe';
+  if (item.prevStock === 0 && item.incoming === 0) {
+    status = 'zero';
+  } else if (fs1 < 0 || fs2 < 0) {
+    status = 'danger';
+  } else if (fs1 <= effWeekOut * 0.3 || fs2 <= 0) {
+    status = 'warning';
+  }
+
+  return { nextOut: effNextOut, weekOut: effWeekOut, finalStock1: fs1, finalStock2: fs2, status };
+}
+
+function renderTable() {
+  const items = allData[currentSheet] || [];
+  const search = document.getElementById('searchInput').value.toLowerCase();
+  const catFilter = document.getElementById('categoryFilter').value;
+  const orderTypeFilter = document.getElementById('orderTypeFilter').value;
+  const producerFilter = document.getElementById('producerFilter').value;
+  const storageFilter = document.getElementById('storageFilter').value;
+
+  let filtered = items.filter(item => {
+    if (item.isCategory) return true;
+
+    // 검색
+    if (search) {
+      const match = String(item.name).toLowerCase().includes(search) ||
+                    String(item.code).includes(search) ||
+                    String(item.producer).toLowerCase().includes(search);
+      if (!match) return false;
+    }
+
+    // 파트구분 (섹션 또는 파트번호)
+    if (catFilter) {
+      if (catFilter.startsWith('section:')) {
+        if (item.section !== catFilter.slice(8)) return false;
+      } else {
+        if (String(item.no) !== String(catFilter)) return false;
+      }
+    }
+
+    // 발주구분
+    if (orderTypeFilter && item.orderType !== orderTypeFilter) return false;
+
+    // 생산지
+    if (producerFilter && item.producer !== producerFilter) return false;
+
+    // 보관
+    if (storageFilter && item.storage !== storageFilter) return false;
+
+    // 재고 상태 (수정값 반영)
+    if (stockFilter !== 'all') {
+      const eff = getEffective(item);
+      if (eff.status !== stockFilter) return false;
+    }
+
+    return true;
+  });
+
+  // 연속 카테고리 행 제거 (빈 그룹)
+  filtered = filtered.filter((item, i) => {
+    if (!item.isCategory) return true;
+    const next = filtered[i + 1];
+    return next && !next.isCategory;
+  });
+
+  // 정렬
+  if (sortCol >= 0) {
+    const colKeys = ['no','category','code','name','orderType','producer','storage',
+      'arrivalDay','orderLT','arrivalLT','siteStock','prevStock','incoming',
+      'nextOut','weekOut','nextWeekOrder','orderQty','finalStock1','finalStock2',
+      'boxQty','arrivalNote','note'];
+    const key = colKeys[sortCol];
+
+    // 수정값 반영 정렬 함수
+    const getSortVal = (item) => {
+      if (key === 'nextOut' || key === 'weekOut' || key === 'finalStock1' || key === 'finalStock2') {
+        const eff = getEffective(item);
+        return eff[key];
+      }
+      if (key === 'arrivalNote') {
+        const anKey = `${currentSheet}-${item.idx}-arrivalNote`;
+        return editedArrivalNote[anKey] !== undefined ? editedArrivalNote[anKey] : (item.arrivalNote || '');
+      }
+      if (key === 'note') {
+        const ntKey = `${currentSheet}-${item.idx}-note`;
+        return editedNote[ntKey] !== undefined ? editedNote[ntKey] : (item.note || '');
+      }
+      return item[key];
+    };
+
+    // 카테고리 제거 후 정렬, 정렬 완료 후 filtered에 반영
+    const dataOnly = filtered.filter(f => !f.isCategory);
+    dataOnly.sort((a, b) => {
+      let va = getSortVal(a), vb = getSortVal(b);
+      // 빈 값은 항상 뒤로
+      const aEmpty = (va === '' || va === null || va === undefined);
+      const bEmpty = (vb === '' || vb === null || vb === undefined);
+      if (aEmpty && bEmpty) return 0;
+      if (aEmpty) return 1;
+      if (bEmpty) return -1;
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * sortDir;
+      return String(va).localeCompare(String(vb), 'ko') * sortDir;
+    });
+    filtered = dataOnly;
+  }
+
+  // 통계 (수정값 반영)
+  const dataItems = (allData[currentSheet] || []).filter(i => !i.isCategory);
+  const stats = { danger: 0, warning: 0, safe: 0, zero: 0 };
+  dataItems.forEach(i => { const eff = getEffective(i); stats[eff.status]++; });
+  document.getElementById('statDanger').textContent = stats.danger;
+  document.getElementById('statWarning').textContent = stats.warning;
+  document.getElementById('statSafe').textContent = stats.safe;
+  document.getElementById('statZero').textContent = stats.zero;
+  document.getElementById('statTotal').textContent = dataItems.length;
+
+  // 테이블 생성
+  let html = '<table><thead><tr>';
+  HEADERS.forEach((h, i) => {
+    let cls = '';
+    if (i === sortCol) cls = sortDir === 1 ? 'sorted-asc' : 'sorted-desc';
+    html += `<th class="${cls}" onclick="sortTable(${i})">${h}</th>`;
+  });
+  html += '</tr></thead><tbody>';
+
+  filtered.forEach(item => {
+    if (item.isCategory) {
+      html += `<tr class="category-row"><td colspan="${HEADERS.length}">${item.name}</td></tr>`;
+      return;
+    }
+
+    // 수정값 반영된 계산
+    const eff = getEffective(item);
+    const nKey = `${currentSheet}-${item.idx}-nextOut`;
+    const wKey = `${currentSheet}-${item.idx}-weekOut`;
+    const isNextOutEdited = editedNextOut[nKey] !== undefined;
+    const isWeekOutEdited = editedWeekOut[wKey] !== undefined;
+
+    let rowClass = '';
+    if (eff.status === 'danger') rowClass = 'stock-danger';
+    else if (eff.status === 'warning') rowClass = 'stock-warning';
+    else if (eff.status === 'zero') rowClass = 'stock-zero';
+
+    const orderKey = `${currentSheet}-${item.code}`;
+    const savedOrder = orderQty[orderKey] !== undefined ? orderQty[orderKey] : '';
+
+    let badge = '';
+    if (eff.status === 'danger') badge = '<span class="badge badge-danger">발주필요</span>';
+    else if (eff.status === 'warning') badge = '<span class="badge badge-warning">주의</span>';
+
+    // 발주메모 수정값
+    const catKey = `${currentSheet}-${item.idx}-category`;
+    const effCategory = editedCategory[catKey] !== undefined ? editedCategory[catKey] : (item.category || '');
+    const catHasText = effCategory !== '';
+    // 산지재고 수정값
+    const ssKey = `${currentSheet}-${item.idx}-siteStock`;
+    const effSiteStock = editedSiteStock[ssKey] !== undefined ? editedSiteStock[ssKey] : (item.siteStock || '');
+    const ssHasText = effSiteStock !== '';
+
+    html += `<tr class="${rowClass}">`;
+    html += `<td>${item.no || ''}</td>`;
+    html += `<td style="padding:2px;"><div style="display:flex;align-items:center;gap:4px;">${badge}<textarea class="memo-input${catHasText ? ' has-text' : ''}" rows="1" data-key="${catKey}" onfocus="memoFocus(this)" onblur="memoBlur(this, '${catKey}')" oninput="autoGrow(this)" style="min-width:80px;">${escHtml(effCategory)}</textarea></div></td>`;
+    html += `<td>${item.code || ''}</td>`;
+    html += `<td style="text-align:left;max-width:200px;overflow:hidden;text-overflow:ellipsis;" title="${item.name}">${item.name || ''}</td>`;
+    html += `<td style="font-size:10px;">${item.orderType || ''}</td>`;
+    html += `<td style="font-size:10px;">${item.producer || ''}</td>`;
+    html += `<td>${item.storage || ''}</td>`;
+    html += `<td style="font-size:10px;">${item.arrivalDay || ''}</td>`;
+    html += `<td class="num">${item.orderLT || ''}</td>`;
+    html += `<td class="num">${item.arrivalLT || ''}</td>`;
+    html += `<td style="padding:2px;"><textarea class="memo-input${ssHasText ? ' has-text' : ''}" rows="1" data-key="${ssKey}" onfocus="memoFocus(this)" onblur="memoBlur(this, '${ssKey}')" oninput="autoGrow(this)" style="min-width:50px;text-align:center;">${escHtml(String(effSiteStock))}</textarea></td>`;
+    html += `<td class="num" style="font-weight:700;">${item.prevStock}</td>`;
+    html += `<td class="num" style="color:#1565c0;font-weight:600;">${item.incoming || ''}</td>`;
+    // 익일출고 - 입력 필드
+    html += `<td><input type="number" class="order-input${isNextOutEdited ? ' has-value' : ''}" value="${eff.nextOut}" min="0" onchange="setNextOut('${nKey}', this.value)" style="border-color:${isNextOutEdited ? '#c62828' : '#ccc'};" title="익일출고 (원본: ${item.nextOut})"></td>`;
+    // 1주간출고 - 입력 필드
+    html += `<td><input type="number" class="order-input${isWeekOutEdited ? ' has-value' : ''}" value="${eff.weekOut}" min="0" onchange="setWeekOut('${wKey}', this.value)" style="border-color:${isWeekOutEdited ? '#e65100' : '#ccc'};" title="1주간출고 (원본: ${item.weekOut})"></td>`;
+    html += `<td class="num">${item.nextWeekOrder || ''}</td>`;
+    html += `<td><input type="number" class="order-input ${savedOrder !== '' ? 'has-value' : ''}" value="${savedOrder}" min="0" onchange="setOrder('${orderKey}', this.value, this)" placeholder="0"></td>`;
+    // 최종재고 - 동적 계산값
+    html += `<td class="num" style="font-weight:700;${eff.finalStock1 < 0 ? 'color:#c62828;' : ''}">${eff.finalStock1}</td>`;
+    html += `<td class="num" style="font-weight:700;${eff.finalStock2 < 0 ? 'color:#c62828;' : ''}">${eff.finalStock2}</td>`;
+    html += `<td class="num">${item.boxQty || ''}</td>`;
+    // 입고예정일 - 메모 입력
+    const anKey = `${currentSheet}-${item.idx}-arrivalNote`;
+    const effArrivalNote = editedArrivalNote[anKey] !== undefined ? editedArrivalNote[anKey] : (item.arrivalNote || '');
+    const anHasText = effArrivalNote !== '';
+    html += `<td style="padding:2px;"><textarea class="memo-input${anHasText ? ' has-text' : ''}" rows="1" data-key="${anKey}" onfocus="memoFocus(this)" onblur="memoBlur(this, '${anKey}')" oninput="autoGrow(this)">${escHtml(effArrivalNote)}</textarea></td>`;
+    // 비고 - 메모 입력
+    const ntKey = `${currentSheet}-${item.idx}-note`;
+    const effNote = editedNote[ntKey] !== undefined ? editedNote[ntKey] : (item.note || '');
+    const ntHasText = effNote !== '';
+    html += `<td style="padding:2px;"><textarea class="memo-input${ntHasText ? ' has-text' : ''}" rows="1" data-key="${ntKey}" onfocus="memoFocus(this)" onblur="memoBlur(this, '${ntKey}')" oninput="autoGrow(this)">${escHtml(effNote)}</textarea></td>`;
+    html += '</tr>';
+  });
+
+  html += '</tbody></table>';
+  document.getElementById('tableContainer').innerHTML = html;
+}
+
+function sortTable(colIdx) {
+  if (sortCol === colIdx) {
+    sortDir *= -1;
+  } else {
+    sortCol = colIdx;
+    sortDir = 1;
+  }
+  renderTable();
+}
+
+function setNextOut(key, value) {
+  const val = Number(value);
+  // 원본값과 같으면 수정 기록 제거
+  const parts = key.split('-');
+  const sheetName = parts.slice(0, -2).join('-') || currentSheet;
+  const idx = Number(parts[parts.length - 2]);
+  const items = allData[currentSheet] || [];
+  const item = items[idx];
+  if (item && val === item.nextOut) {
+    delete editedNextOut[key];
+  } else {
+    editedNextOut[key] = val;
+  }
+  renderTable();
+}
+
+function setWeekOut(key, value) {
+  const val = Number(value);
+  const parts = key.split('-');
+  const idx = Number(parts[parts.length - 2]);
+  const items = allData[currentSheet] || [];
+  const item = items[idx];
+  if (item && val === item.weekOut) {
+    delete editedWeekOut[key];
+  } else {
+    editedWeekOut[key] = val;
+  }
+  renderTable();
+}
+
+// HTML 이스케이프
+function escHtml(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// 메모 입력 포커스: textarea 확장
+function memoFocus(el) {
+  el.style.whiteSpace = 'normal';
+  el.style.minHeight = '60px';
+  autoGrow(el);
+}
+
+// 메모 입력 블러: 값 저장 + textarea 축소
+function memoBlur(el, key) {
+  const val = el.value.trim();
+  el.style.whiteSpace = 'nowrap';
+  el.style.minHeight = '';
+  el.style.height = '';
+
+  if (key.endsWith('-arrivalNote')) {
+    // 원본과 비교
+    const parts = key.split('-');
+    const idx = Number(parts[parts.length - 2]);
+    const items = allData[currentSheet] || [];
+    const item = items[idx];
+    const orig = item ? (item.arrivalNote || '') : '';
+    if (val === String(orig).trim()) {
+      delete editedArrivalNote[key];
+    } else {
+      editedArrivalNote[key] = val;
+    }
+  } else if (key.endsWith('-note')) {
+    const parts = key.split('-');
+    const idx = Number(parts[parts.length - 2]);
+    const items = allData[currentSheet] || [];
+    const item = items[idx];
+    const orig = item ? (item.note || '') : '';
+    if (val === String(orig).trim()) {
+      delete editedNote[key];
+    } else {
+      editedNote[key] = val;
+    }
+  } else if (key.endsWith('-category')) {
+    const parts = key.split('-');
+    const idx = Number(parts[parts.length - 2]);
+    const items = allData[currentSheet] || [];
+    const item = items[idx];
+    const orig = item ? (item.category || '') : '';
+    if (val === String(orig).trim()) {
+      delete editedCategory[key];
+    } else {
+      editedCategory[key] = val;
+    }
+  } else if (key.endsWith('-siteStock')) {
+    const parts = key.split('-');
+    const idx = Number(parts[parts.length - 2]);
+    const items = allData[currentSheet] || [];
+    const item = items[idx];
+    const orig = item ? (item.siteStock || '') : '';
+    if (val === String(orig).trim()) {
+      delete editedSiteStock[key];
+    } else {
+      editedSiteStock[key] = val;
+    }
+  }
+
+  // 스타일 업데이트 (전체 리렌더 대신 직접 처리)
+  el.classList.toggle('has-text', val !== '');
+}
+
+// textarea 높이 자동 조절
+function autoGrow(el) {
+  el.style.height = 'auto';
+  el.style.height = el.scrollHeight + 'px';
+}
+
+function setOrder(key, value, el) {
+  if (value === '' || value === '0') {
+    delete orderQty[key];
+  } else {
+    orderQty[key] = Number(value);
+  }
+  updateSummary();
+  renderTable();
+}
+
+function autoOrder() {
+  const items = allData[currentSheet] || [];
+  let count = 0;
+  items.forEach(item => {
+    if (item.isCategory) return;
+    const eff = getEffective(item);
+    const key = `${currentSheet}-${item.code}`;
+    if (eff.status === 'danger') {
+      const recommended = Math.max(eff.weekOut - eff.finalStock1, eff.nextOut * 2);
+      if (recommended > 0 && item.boxQty > 0) {
+        orderQty[key] = Math.ceil(recommended / item.boxQty) * item.boxQty;
+      } else if (recommended > 0) {
+        orderQty[key] = recommended;
+      }
+      count++;
+    } else if (eff.status === 'warning') {
+      const recommended = Math.max(eff.weekOut - eff.finalStock2, 0);
+      if (recommended > 0 && item.boxQty > 0) {
+        orderQty[key] = Math.ceil(recommended / item.boxQty) * item.boxQty;
+      } else if (recommended > 0) {
+        orderQty[key] = recommended;
+      }
+      count++;
+    }
+  });
+  renderTable();
+  updateSummary();
+  alert(`${count}개 품목에 자동발주 수량이 추천되었습니다.`);
+}
+
+function toggleSummary() {
+  const panel = document.getElementById('summaryPanel');
+  panel.classList.toggle('open');
+  if (panel.classList.contains('open')) updateSummary();
+}
+
+function updateSummary() {
+  const body = document.getElementById('summaryBody');
+  const entries = Object.entries(orderQty).filter(([k, v]) => v > 0);
+
+  if (entries.length === 0) {
+    body.innerHTML = '<p style="text-align:center;color:#999;padding:40px 0;">발주수량이 입력된 품목이 없습니다.</p>';
+    return;
+  }
+
+  // 생산지별 그룹핑
+  const byProducer = {};
+  entries.forEach(([key, qty]) => {
+    const [sheet, code] = [key.substring(0, key.lastIndexOf('-')), key.substring(key.lastIndexOf('-') + 1)];
+    const items = allData[sheet] || [];
+    const item = items.find(i => !i.isCategory && String(i.code) === code);
+    if (!item) return;
+    const producer = item.producer || '기타';
+    if (!byProducer[producer]) byProducer[producer] = [];
+    byProducer[producer].push({ ...item, orderQty: qty });
+  });
+
+  let html = '';
+  let totalItems = 0;
+  Object.entries(byProducer).sort().forEach(([producer, items]) => {
+    html += `<h4 style="margin:16px 0 8px;color:#1a237e;font-size:13px;border-bottom:2px solid #1a237e;padding-bottom:4px;">${producer} (${items.length}건)</h4>`;
+    items.forEach(item => {
+      html += `<div class="summary-item">
+        <span style="flex:1;">${item.name}<br><small style="color:#888;">${item.code} / 박스:${item.boxQty || '-'}</small></span>
+        <strong style="color:#1a237e;">${item.orderQty}개</strong>
+      </div>`;
+      totalItems++;
+    });
+  });
+
+  html += `<div class="summary-item total" style="margin-top:16px;">
+    <span>총 발주 품목</span>
+    <strong>${totalItems}건</strong>
+  </div>`;
+
+  body.innerHTML = html;
+}
+
+function exportExcel() {
+  const entries = Object.entries(orderQty).filter(([k, v]) => v > 0);
+  if (entries.length === 0) {
+    alert('발주수량이 입력된 품목이 없습니다.');
+    return;
+  }
+
+  const rows = [['No', '생활재번호', '생활재명', '발주구분', '생산지', '보관', '발주메모', '산지재고', '현재고', '입고예정', '익일출고', '1주간출고', '발주수량', '박스수량', '입고예정일', '비고']];
+
+  let no = 1;
+  entries.forEach(([key, qty]) => {
+    const [sheet, code] = [key.substring(0, key.lastIndexOf('-')), key.substring(key.lastIndexOf('-') + 1)];
+    const items = allData[sheet] || [];
+    const item = items.find(i => !i.isCategory && String(i.code) === code);
+    if (!item) return;
+    const eff = getEffective(item);
+    const anKey = `${sheet}-${item.idx}-arrivalNote`;
+    const ntKey = `${sheet}-${item.idx}-note`;
+    const catKey = `${sheet}-${item.idx}-category`;
+    const ssKey = `${sheet}-${item.idx}-siteStock`;
+    const effArrivalNote = editedArrivalNote[anKey] !== undefined ? editedArrivalNote[anKey] : (item.arrivalNote || '');
+    const effNote = editedNote[ntKey] !== undefined ? editedNote[ntKey] : (item.note || '');
+    const effCategory = editedCategory[catKey] !== undefined ? editedCategory[catKey] : (item.category || '');
+    const effSiteStock = editedSiteStock[ssKey] !== undefined ? editedSiteStock[ssKey] : (item.siteStock || '');
+    rows.push([
+      no++, item.code, item.name, item.orderType, item.producer,
+      item.storage, effCategory, effSiteStock, item.prevStock, item.incoming, eff.nextOut,
+      eff.weekOut, qty, item.boxQty || '', effArrivalNote, effNote
+    ]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+
+  // 열 너비 설정
+  ws['!cols'] = [
+    {wch:5}, {wch:12}, {wch:30}, {wch:12}, {wch:20},
+    {wch:8}, {wch:14}, {wch:10}, {wch:8}, {wch:8}, {wch:8}, {wch:10},
+    {wch:10}, {wch:8}, {wch:20}, {wch:20}
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '발주서');
+
+  const today = new Date();
+  const fname = `발주서_${today.getFullYear()}${String(today.getMonth()+1).padStart(2,'0')}${String(today.getDate()).padStart(2,'0')}.xlsx`;
+  XLSX.writeFile(wb, fname);
+}
+
+// 자동 파일 로드 (같은 폴더의 엑셀)
+window.addEventListener('DOMContentLoaded', () => {
+  // 키보드 단축키
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.key === 'f') {
+      e.preventDefault();
+      document.getElementById('searchInput').focus();
+    }
+    if (e.key === 'Escape') {
+      document.getElementById('summaryPanel').classList.remove('open');
+    }
+  });
+});
+</script>
+</body>
+</html>
